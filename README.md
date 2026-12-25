@@ -39,6 +39,13 @@ _(Note: The Chrome Web Store version may not always have the latest updates.)_
 - Use **Settings** to change language, history and queue limits, or the system prompt for new chats. Lowering the history limit takes effect when you start a new chat.
 - A saved chat may exceed the model's context window. The transcript stays visible even if the model cannot use every turn.
 
+### Ask about a selection or page
+
+- **Send selected text immediately:** Highlight text, right-click and choose **Send selection to Gemini Nano Chat**. It opens the panel and sends the selection as its own prompt in the current chat. Your draft stays separate. If the queue is full or a save failed, the text goes into the draft instead.
+- **Ask about a page without selecting:** Right-click the page background and choose **Use page in Gemini Nano Chat**, or click **Use page** in the chat. Expand the page title to review or edit the excerpt. Ask a question, or send it without a question for a summary. **Remove** discards the excerpt before sending.
+- The excerpt is a one-time snapshot of up to 6,000 characters of rendered text from the main document. It does not follow navigation. Sent text stays in chat history and can inform follow-ups. Start a new chat for unrelated pages.
+- Chrome grants temporary tab access through an extension action or context-menu click. After switching tabs, use the page's right-click menu if the panel button cannot read the new tab. Chrome protects some pages, including browser settings and the Chrome Web Store. Scans, canvas content and embedded frames may have no readable text.
+
 For development and verification, see the [quickstart](docs/quickstart.md).
 
 ## License

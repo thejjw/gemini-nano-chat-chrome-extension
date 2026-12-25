@@ -20,7 +20,8 @@ function setup(t, initial = {}) {
     },
   };
   const original = Object.getOwnPropertyDescriptor(globalThis, "chrome");
-  globalThis.chrome = { storage: { local } };
+  const session = new Map([["share:1", [{ text: "pending" }]]]);
+  globalThis.chrome = { storage: { local, session } };
   t.after(() => {
     if (original) Object.defineProperty(globalThis, "chrome", original);
     else delete globalThis.chrome;
@@ -102,4 +103,5 @@ test("reset cannot be undone by a pending history write", async (t) => {
   assert.deepEqual(await storage.getChats(), []);
   assert.equal(await storage.getActiveChatId(), null);
   assert.equal(await storage.getDisclaimerAccepted(), false);
+  assert.equal(chrome.storage.session.size, 0);
 });

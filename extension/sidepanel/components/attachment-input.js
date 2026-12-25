@@ -2,6 +2,7 @@
 export function renderAttachmentInput(container, aiManager, setBusy, report) {
   container.innerHTML = `
     <div class="attachment-input">
+      <button id="use-page" type="button" title="Attach text from the active tab to your next message">Use page</button>
       <button id="attach-image" aria-label="Attach image" title="Attach image">Image</button>
       <button id="attach-audio" aria-label="Attach audio file" title="Attach audio file">Audio</button>
       <button id="record-audio" class="btn btn-secondary btn-sm">Record</button>

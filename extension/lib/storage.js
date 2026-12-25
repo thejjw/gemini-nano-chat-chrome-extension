@@ -60,7 +60,7 @@ export function resetSettings() {
 
 // Clear extension data, not the browser-managed model.
 export function clearAllData() {
-  return write(() => chrome.storage.local.clear());
+  return write(() => Promise.all([chrome.storage.local.clear(), chrome.storage.session.clear()]));
 }
 
 // Require an explicit acknowledgment before setup.

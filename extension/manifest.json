@@ -7,7 +7,10 @@
   "description": "Chat with Gemini Nano — a local AI running in your browser. This is an unofficial extension.",
   "permissions": [
     "storage",
-    "sidePanel"
+    "sidePanel",
+    "contextMenus",
+    "activeTab",
+    "scripting"
   ],
   "side_panel": {
     "default_path": "sidepanel/sidepanel.html"
@@ -21,7 +24,8 @@
     "default_title": "Gemini Nano Chat (Unofficial)"
   },
   "background": {
-    "service_worker": "service-worker.js"
+    "service_worker": "service-worker.js",
+    "type": "module"
   },
   "icons": {
     "16": "icons/icon16.png",
