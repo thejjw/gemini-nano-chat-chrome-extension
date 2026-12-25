@@ -14,7 +14,12 @@ function extractText(limit) {
   while (walker.nextNode()) {
     const node = walker.currentNode;
     const value = node.data.trim();
-    if (!value || !node.parentElement.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+    if (!value) continue;
+    let box = node.parentElement;
+    if (getComputedStyle(box).visibility !== "visible") continue;
+    // display:contents has no box of its own, even when its text is rendered.
+    while (box && getComputedStyle(box).display === "contents") box = box.parentElement;
+    if (!box?.checkVisibility({ opacityProperty: true })) continue;
     text += (text ? "\n" : "") + value;
     if (text.length > limit) break;
   }

@@ -2,7 +2,7 @@ Gemini Nano Chat does not read your browsing history or monitor tabs. The extens
 
 Only when you request it, the extension sends selected text to your local chat or extracts the current page title and up to 6,000 characters of page text for review. Page text may include private information. Review it before sending. The extension uses contextMenus, activeTab and scripting without permanent site access.
 
-Pending menu actions are held in browser session memory until collected, the window closes, the extension resets or the browser restarts. Actions older than five minutes are ignored. Sent selections and excerpts become part of local chat history.
+Pending menu actions are held in browser session memory until collected, the window closes, the extension resets or the browser restarts. Actions older than five minutes are ignored. Sent selections and excerpts become part of local chat history. The extension is disabled in Incognito windows to avoid saving private browsing content in a regular profile.
 
 Chats, sent attachments, settings and your acknowledgment are saved in this Chrome profile using chrome.storage.local, not Chrome Sync. Microphone access is requested only when you choose Record. Recordings are attached for your review before sending.
 

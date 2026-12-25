@@ -3,6 +3,7 @@
   "name": "Gemini Nano Chat (Unofficial)",
   "version": "1.1.0",
   "minimum_chrome_version": "138",
+  "incognito": "not_allowed",
   "author": "@thejjw",
   "description": "Chat with Gemini Nano — a local AI running in your browser. This is an unofficial extension.",
   "permissions": [

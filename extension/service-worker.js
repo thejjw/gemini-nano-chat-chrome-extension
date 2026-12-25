@@ -23,13 +23,32 @@ chrome.runtime.onInstalled.addListener(() => {
   });
 });
 
+// Some menu selections flatten newlines. Restore layout only if the same text
+// is still selected in the originating frame; inputs and restricted pages fall back.
+async function readSelection(info, tabId) {
+  const text = info.selectionText?.trim();
+  if (!text || text.includes("\n")) return { type: "selection", text };
+  try {
+    const [{ result }] = await chrome.scripting.executeScript({
+      target: { tabId, frameIds: [info.frameId ?? 0] },
+      func: () => window.getSelection()?.toString().trim(),
+    });
+    if (result?.includes("\n") && result.replace(/\s/g, "") === text.replace(/\s/g, "")) {
+      return { type: "selection", text: result };
+    }
+  } catch {
+    // Chrome still supplies the menu selection when script injection is blocked.
+  }
+  return { type: "selection", text };
+}
+
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (!tab || !["send-selection", "use-page"].includes(info.menuItemId)) return;
   // Open before any await, while the context-menu gesture is still active.
   const opening = chrome.sidePanel.open({ windowId: tab.windowId });
   const item = info.menuItemId === "use-page"
     ? readPage(tab.id)
-    : { type: "selection", text: info.selectionText?.trim() };
+    : readSelection(info, tab.id);
   try {
     const [, share] = await Promise.all([opening, item]);
     if (share.text || share.error) await postToPanel(tab.windowId, share);

@@ -54,6 +54,11 @@ test("menu clicks survive panel startup, remain window-local and arrive only onc
   await send("live");
   await navigator.locks.request("share:7", () => {});
   assert.deepEqual(received, ["first", "second", "live"]);
+  chrome.scripting = { executeScript: async () => [{ result: "one\n  two" }] };
+  await send("one two");
+  await send("different selection");
+  await navigator.locks.request("share:7", () => {});
+  assert.deepEqual(received.splice(3), ["one\n  two", "different selection"]);
   controller.abort();
   await postToPanel(7, { type: "selection", text: "expired" });
   saved.get("share:7")[0].created = 0;

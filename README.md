@@ -15,7 +15,7 @@ Chat with Gemini Nano in Chrome's side panel. This unofficial extension is not a
 
 To use Gemini Nano Chat, you must meet the hardware and browser requirements for the built-in AI:
 
-- **Browser**: Chrome version 138 or higher.
+- **Browser**: Chrome version 138 or higher in a regular window. Incognito is disabled to keep private browsing content out of persistent chat history.
 - **Hardware**: 16 GB RAM and 4 CPU cores, or a GPU with more than 4 GB VRAM. Audio requires a GPU.
 - **Setup**: At least 22 GB free on the Chrome profile drive and an unmetered connection for the first download.
 
@@ -43,7 +43,7 @@ _(Note: The Chrome Web Store version may not always have the latest updates.)_
 
 - **Send selected text immediately:** Highlight text, right-click and choose **Send selection to Gemini Nano Chat**. It opens the panel and sends the selection as its own prompt in the current chat. Your draft stays separate. If the queue is full or a save failed, the text goes into the draft instead.
 - **Ask about a page without selecting:** Right-click the page background and choose **Use page in Gemini Nano Chat**, or click **Use page** in the chat. Expand the page title to review or edit the excerpt. Ask a question, or send it without a question for a summary. **Remove** discards the excerpt before sending.
-- The excerpt is a one-time snapshot of up to 6,000 characters of rendered text from the main document. It does not follow navigation. Sent text stays in chat history and can inform follow-ups. Start a new chat for unrelated pages.
+- The excerpt is a one-time snapshot of up to 6,000 characters of rendered text from the main document. It does not include shadow DOM or embedded frames and does not follow navigation. Sent text stays in chat history and can inform follow-ups. Start a new chat for unrelated pages.
 - Chrome grants temporary tab access through an extension action or context-menu click. After switching tabs, use the page's right-click menu if the panel button cannot read the new tab. Chrome protects some pages, including browser settings and the Chrome Web Store. Scans, canvas content and embedded frames may have no readable text.
 
 For development and verification, see the [quickstart](docs/quickstart.md).
