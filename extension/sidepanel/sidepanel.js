@@ -16,6 +16,7 @@ const settingsBtn = document.getElementById("settings-btn");
 const ai = new AIManager();
 let language;
 let updateSettings;
+let generation = 0;
 
 async function init() {
   if (!globalThis.LanguageModel) return renderVersionError(panel);
@@ -30,11 +31,15 @@ async function init() {
 }
 
 async function setup() {
+  const current = ++generation;
   settingsBtn.hidden = true;
   panel.replaceChildren();
-  await ai.destroySession();
-  language = await storage.getSetting("language");
+  ai.destroySession();
+  const saved = await storage.getSetting("language");
+  if (current !== generation) return;
+  language = saved;
   renderDownloadOverlay(panel, language, (selected) => {
+    if (current !== generation) return;
     navigate(async () => {
       if (selected !== language) await storage.setSetting("language", selected);
       language = selected;
@@ -53,6 +58,7 @@ function showError(error, container = panel) {
 
 // Detach the old composer before awaiting storage so its queue cannot enter the next chat.
 async function navigate(chooseChat) {
+  const current = ++generation;
   settingsBtn.hidden = true;
   updateSettings = null;
   panel.innerHTML = `<nav aria-label="Chats" inert></nav>
@@ -60,34 +66,50 @@ async function navigate(chooseChat) {
   const nav = panel.querySelector("nav");
   const content = panel.querySelector("main");
   try {
-    await ai.destroySession();
+    ai.destroySession();
     const id = await chooseChat();
-    const chats = await storage.getChats();
-    const chat = chats.find((item) => item.id === id) || chats[0] || await storage.createChat();
-    if (chat.id !== id) await storage.setActiveChatId(chat.id);
+    if (current !== generation) return;
+    const chat = await storage.openChat(id);
+    if (current !== generation) return;
+
+    async function startNew() {
+      // Keep the draft and current session intact if eviction is declined.
+      nav.inert = settingsBtn.disabled = true;
+      try {
+        const created = await storage.createChat(count => {
+          const oldest = count === 1 ? "the oldest chat" : `the ${count} oldest chats`;
+          return confirm(`Starting a new chat will delete ${oldest} to stay within your history limit. Continue?`);
+        });
+        if (created && current === generation) navigate(() => created.id);
+      } catch (error) {
+        if (current === generation) alert(`Cannot create chat: ${error.message}`);
+      } finally {
+        nav.inert = settingsBtn.disabled = false;
+      }
+    }
 
     const refresh = () => renderChatList(nav, chat.id,
-      (next) => navigate(async () => {
-        await storage.setActiveChatId(next);
-        return next;
-      }),
-      () => navigate(async () => (await storage.createChat()).id),
-      (current) => {
-        if (confirm("Delete this chat and its attachments?")) navigate(() => storage.deleteChat(current));
+      next => navigate(() => next), startNew,
+      id => {
+        if (confirm("Delete this chat and its attachments?")) navigate(() => storage.deleteChat(id));
       });
     await refresh();
-    try {
-      await ai.createSessionForChat(chat);
-      updateSettings = renderChatView(content, chat, ai, refresh, await storage.getAllSettings());
-    } catch (error) {
-      // Keep navigation accessible even when one saved conversation cannot load.
-      showError(error, content);
-    }
+    if (current !== generation) return;
+    // Restoring a long transcript must not block switching or deleting chats.
     nav.inert = false;
     settingsBtn.hidden = false;
     settingsBtn.onclick = () => openSettings(refresh).catch(showError);
+    try {
+      await ai.createSessionForChat(chat);
+      if (current !== generation) return;
+      const settings = await storage.getAllSettings();
+      if (current !== generation) return;
+      updateSettings = renderChatView(content, chat, ai, refresh, settings);
+    } catch (error) {
+      if (current === generation) showError(error, content);
+    }
   } catch (error) {
-    showError(error);
+    if (current === generation) showError(error);
   }
 }
 

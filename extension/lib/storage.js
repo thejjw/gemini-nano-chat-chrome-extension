@@ -80,25 +80,43 @@ export async function getChats() {
   return result[CHATS] ?? [];
 }
 
-// Commit the new chat and its selection atomically.
-export function createChat(systemPrompt) {
+// Called only under the write lock, after any removal was approved.
+async function insertChat(chats, settings) {
+  const now = new Date().toISOString();
+  const chat = {
+    id: crypto.randomUUID(),
+    title: "",
+    systemPrompt: settings.defaultSystemPrompt || DEFAULTS.defaultSystemPrompt,
+    messages: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+  chats.unshift(chat);
+  await chrome.storage.local.set({ [CHATS]: chats, [ACTIVE_CHAT_ID]: chat.id });
+  return chat;
+}
+
+// Resolve stale selections and create the first conversation only once across windows.
+export function openChat(id) {
+  return write(async () => {
+    const chats = await getChats();
+    if (!chats.length) return insertChat(chats, await getAllSettings());
+    const chat = chats.find(item => item.id === id) || chats[0];
+    await chrome.storage.local.set({ [ACTIVE_CHAT_ID]: chat.id });
+    return chat;
+  });
+}
+
+// Decide retention from the same snapshot we commit, not a stale history picker.
+export function createChat(confirmRemoval) {
   return write(async () => {
     const [settings, chats] = await Promise.all([getAllSettings(), getChats()]);
-    const now = new Date().toISOString();
-    const chat = {
-      id: crypto.randomUUID(),
-      title: "",
-      systemPrompt: systemPrompt || settings.defaultSystemPrompt || DEFAULTS.defaultSystemPrompt,
-      messages: [],
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    // Apply retention only when the user starts a chat, never on settings save.
-    if (chats.length >= settings.maxChats) chats.length = settings.maxChats - 1;
-    chats.unshift(chat);
-    await chrome.storage.local.set({ [CHATS]: chats, [ACTIVE_CHAT_ID]: chat.id });
-    return chat;
+    const excess = chats.length + 1 - settings.maxChats;
+    if (excess > 0) {
+      if (!confirmRemoval?.(excess)) return null;
+      chats.length -= excess;
+    }
+    return insertChat(chats, settings);
   });
 }
 
@@ -149,10 +167,3 @@ export async function getActiveChatId() {
   return result[ACTIVE_CHAT_ID] ?? null;
 }
 
-// Ignore a stale selection from another panel.
-export function setActiveChatId(id) {
-  return write(async () => {
-    if (id !== null && !(await getChats()).some((chat) => chat.id === id)) return;
-    await chrome.storage.local.set({ [ACTIVE_CHAT_ID]: id });
-  });
-}

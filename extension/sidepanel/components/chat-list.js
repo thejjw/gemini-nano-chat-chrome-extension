@@ -2,7 +2,7 @@ import * as storage from "../../lib/storage.js";
 
 // Use a native picker so long chat titles never displace the conversation.
 export async function renderChatList(container, activeChatId, onSelectChat, onNewChat, onDeleteChat) {
-  const [chats, maxChats] = await Promise.all([storage.getChats(), storage.getSetting("maxChats")]);
+  const chats = await storage.getChats();
   container.innerHTML = `
     <div class="chat-list">
       <select id="chat-select" aria-label="Chat history"></select>
@@ -32,12 +32,5 @@ export async function renderChatList(container, activeChatId, onSelectChat, onNe
   remove.disabled = !hasSelection || !onDeleteChat;
   remove.addEventListener("click", () => onDeleteChat(activeChatId));
 
-  const excess = chats.length + 1 - maxChats;
-  container.querySelector("#new-chat-btn").addEventListener("click", () => {
-    if (excess > 0) {
-      const oldest = excess === 1 ? "the oldest chat" : `the ${excess} oldest chats`;
-      if (!confirm(`Starting a new chat will delete ${oldest} to stay within your history limit. Continue?`)) return;
-    }
-    onNewChat();
-  });
+  container.querySelector("#new-chat-btn").addEventListener("click", onNewChat);
 }

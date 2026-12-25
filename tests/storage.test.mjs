@@ -53,13 +53,12 @@ test("two panels can append to the same conversation without losing either turn"
   assert.deepEqual(chat.messages.map(({ content }) => content), ["first", "second"]);
 });
 
-test("late replies and selections cannot resurrect a deleted chat", async (t) => {
+test("late replies cannot resurrect a deleted chat", async (t) => {
   setup(t);
   const { id } = await storage.createChat();
   await Promise.all([
     storage.deleteChat(id),
     otherPanel.addMessage(id, "assistant", "late"),
-    otherPanel.setActiveChatId(id),
   ]);
   assert.deepEqual(await storage.getChats(), []);
   assert.equal(await storage.getActiveChatId(), null);
@@ -70,7 +69,7 @@ test("saving a lower limit keeps the active oldest chat until the next creation"
   const oldest = await storage.createChat();
   const middle = await storage.createChat();
   const newer = await storage.createChat();
-  await storage.setActiveChatId(oldest.id);
+  await storage.openChat(oldest.id);
   await Promise.all([
     storage.setSettings({ maxChats: 2, showTimestamp: false }),
     otherPanel.setSetting("language", "ja"),
@@ -78,9 +77,32 @@ test("saving a lower limit keeps the active oldest chat until the next creation"
   assert.equal(await storage.getSetting("language"), "ja");
   assert.equal(await storage.getActiveChatId(), oldest.id);
   assert.deepEqual(await storage.getChats(), [newer, middle, oldest]);
-  const newest = await storage.createChat();
+  const newest = await storage.createChat(count => count === 2);
   assert.deepEqual(await storage.getChats(), [newest, newer]);
   assert.equal(await storage.getActiveChatId(), newest.id);
+});
+
+test("two opening windows share the first chat and stale selection falls back safely", async t => {
+  setup(t);
+  const [first, second] = await Promise.all([storage.openChat(), otherPanel.openChat()]);
+  assert.equal(first.id, second.id);
+  assert.deepEqual(await storage.getChats(), [first]);
+  assert.equal((await storage.openChat("removed")).id, first.id);
+});
+
+test("a concurrent creation cannot cause an unconfirmed eviction", async t => {
+  setup(t);
+  await storage.setSetting("maxChats", 2);
+  const first = await storage.createChat();
+  let victims;
+  const [second, declined] = await Promise.all([
+    otherPanel.createChat(),
+    storage.createChat(count => { victims = count; return false; }),
+  ]);
+  assert.equal(victims, 1);
+  assert.equal(declined, null);
+  assert.deepEqual(await storage.getChats(), [second, first]);
+  assert.equal(await storage.getActiveChatId(), second.id);
 });
 
 test("malformed stored limits and invalid input cannot empty history or disable queueing", async (t) => {
