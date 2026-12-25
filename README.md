@@ -1,12 +1,14 @@
 # Gemini Nano Chat (Unofficial)
 
-Chat with Gemini Nano — a local AI running directly in your browser. This is an unofficial extension and is not affiliated with or endorsed by Google. No data is sent to any server.
+Chat with Gemini Nano in Chrome's side panel. This unofficial extension is not affiliated with or endorsed by Google.
 
 ## Features
 
 - **Local AI:** Powered by the built-in Chrome Prompt API (Gemini Nano) for on-device processing.
-- **Privacy First:** Your chat stays entirely on your device. Zero data is transmitted to cloud servers.
-- **Side Panel Interface:** Conveniently chat with the AI from the browser's side panel without disrupting your workflow.
+- **Local history:** Chats and attachments stay in this Chrome profile. See [Privacy](PRIVACY).
+- **Streaming replies:** Stop a response, queue follow-ups, or edit their order while you wait.
+- **Attachments:** Paste an image, choose an image or audio file, or record audio when supported.
+- **Languages:** English, Spanish, Japanese, French and German, subject to Chrome's model support.
 - **No API Keys:** Fully utilizes the browser's built-in AI capabilities, so no external API keys or subscriptions are required.
 
 ## Requirements
@@ -14,7 +16,8 @@ Chat with Gemini Nano — a local AI running directly in your browser. This is a
 To use Gemini Nano Chat, you must meet the hardware and browser requirements for the built-in AI:
 
 - **Browser**: Chrome version 138 or higher.
-- **Hardware**: At least 16 GB of RAM, 4 CPU cores (for CPU inference) or a GPU with strictly more than 4 GB VRAM (for GPU inference with audio multimodal input support), and 22 GB of free disk space to download the local model.
+- **Hardware**: 16 GB RAM and 4 CPU cores, or a GPU with more than 4 GB VRAM. Audio requires a GPU.
+- **Setup**: At least 22 GB free on the Chrome profile drive and an unmetered connection for the first download.
 
 For full details, see the official [Chrome Built-in AI Documentation](https://developer.chrome.com/docs/ai/prompt-api).
 
@@ -31,7 +34,12 @@ _(Note: The Chrome Web Store version may not always have the latest updates.)_
 ## Usage
 
 - Click the extension icon to open the Gemini Nano Chat in your browser's side panel.
-- Type your prompts and chat directly with the local AI.
+- Review the terms. If Chrome needs the model, choose **Download model** and keep the panel open. If setup fails, check `chrome://on-device-internals` and select **Check again**.
+- Press Enter to send or Shift+Enter for a new line. Sending during a reply queues the next prompt. Switching chats or languages ends the current session and discards unsent drafts and queued messages.
+- Use **Settings** to change language, history and queue limits, or the system prompt for new chats. Lowering the history limit takes effect when you start a new chat.
+- A saved chat may exceed the model's context window. The transcript stays visible even if the model cannot use every turn.
+
+For development and verification, see the [quickstart](docs/quickstart.md).
 
 ## License
 See [LICENSE](LICENSE).
