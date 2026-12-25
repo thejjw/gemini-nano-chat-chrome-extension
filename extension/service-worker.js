@@ -31,6 +31,7 @@ async function readSelection(info, tabId) {
   try {
     const [{ result }] = await chrome.scripting.executeScript({
       target: { tabId, frameIds: [info.frameId ?? 0] },
+      injectImmediately: true,
       func: () => window.getSelection()?.toString().trim(),
     });
     if (result?.includes("\n") && result.replace(/\s/g, "") === text.replace(/\s/g, "")) {

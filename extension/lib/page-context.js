@@ -20,6 +20,8 @@ function extractText(limit) {
     // display:contents has no box of its own, even when its text is rendered.
     while (box && getComputedStyle(box).display === "contents") box = box.parentElement;
     if (!box?.checkVisibility({ opacityProperty: true })) continue;
+    // The container can be visible while its own text is not rendered.
+    if (getComputedStyle(box).contentVisibility === "hidden" || box.matches("details:not([open])")) continue;
     text += (text ? "\n" : "") + value;
     if (text.length > limit) break;
   }
@@ -30,7 +32,7 @@ function extractText(limit) {
 export async function readPage(tabId) {
   try {
     const [{ result }] = await chrome.scripting.executeScript({
-      target: { tabId }, func: extractText, args: [6000],
+      target: { tabId }, injectImmediately: true, func: extractText, args: [6000],
     });
     if (!result?.text) return { error: "No readable page text found. Try selecting text or attaching a screenshot." };
     return { type: "page", ...result };
