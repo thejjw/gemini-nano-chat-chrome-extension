@@ -12,8 +12,8 @@ The Prompt API allows sending natural language requests to Gemini Nano in the br
 
 ## Browser Requirements
 
-- **Chromium Version**: Chrome 138+ (Experimental feature), Chrome 148+ (Origin Trials)
-- **Local Testing**: May require experimental flags to be enabled (`chrome://flags/#prompt-api-for-gemini-nano`)
+- **Chrome extensions**: Chrome 138+ on eligible desktops. No origin trial permission is required.
+- **Local testing**: Load the unpacked extension and check availability in its side panel, not the service worker.
 
 ## Official Resources & Future Updates
 - **Prompt API Docs**: [https://developer.chrome.com/docs/ai/prompt-api](https://developer.chrome.com/docs/ai/prompt-api)
@@ -300,11 +300,16 @@ async function checkPromptAPI() {
   }
 }
 
-// Usage in extension
-const isAvailable = await checkPromptAPI();
-if (isAvailable) {
-  const session = await LanguageModel.create();
-}
+// Run this from a setup button so Chrome has user activation for downloads.
+setupButton.onclick = async () => {
+  if (await checkPromptAPI()) {
+    const session = await LanguageModel.create({
+      expectedInputs: [{type: 'text', languages: ['en']}],
+      expectedOutputs: [{type: 'text', languages: ['en']}],
+    });
+    session.destroy();
+  }
+};
 ```
 
 ### Monitoring Download Progress
@@ -322,16 +327,10 @@ const session = await LanguageModel.create({
 - The `availability()` method abstracts away hardware checks - it handles OS, RAM, VRAM, and storage verification internally
 - Always pass the same options to `availability()` that you'll use in `prompt()` or `promptStreaming()`
 - For audio input, the API will check for GPU availability automatically
-- If `'unavailable'` is returned, the device doesn't meet hardware requirements or the feature is disabled by flags
+- If `'unavailable'` is returned, check language and modality support, browser policies, storage and hardware.
 
 ## Languages
-Currently supported: "en", "ja", "es"
-Additional languages in development.
-
-## Localhost Setup
-Enable these flags:
-- `chrome://flags/#optimization-guide-on-device-model`
-- `chrome://flags/#prompt-api-for-gemini-nano-multimodal-input`
+Chrome documents `en`, `ja`, `es`, `de` and `fr`. Include the system prompt language in `expectedInputs`. Check availability for the chosen configuration rather than inferring support from the Chrome version.
 
 ## Permission Policy
 ```html

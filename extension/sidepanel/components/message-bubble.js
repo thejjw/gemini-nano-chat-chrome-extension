@@ -1,127 +1,119 @@
+// Interpret a small Markdown subset without inserting model output into HTML.
+function formatResponse(container, text) {
+  const tokens = /```[^\n`]*\n([\s\S]*?)(?:```|$)|`([^`\n]+)`|\*\*([^*\n]+)\*\*|\*([^*\n]+)\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g;
+  let offset = 0;
+  const fragment = document.createDocumentFragment();
+  for (const match of text.matchAll(tokens)) {
+    const [token, block, code, bold, italic, label, url] = match;
+    fragment.append(text.slice(offset, match.index));
+    const node = document.createElement(url ? "a" : bold ? "strong" : italic ? "em" : "code");
+    node.textContent = block ?? code ?? bold ?? italic ?? label;
+    if (url) {
+      node.href = url;
+      node.target = "_blank";
+      node.rel = "noopener noreferrer";
+    }
+    if (block !== undefined) {
+      const pre = document.createElement("pre");
+      pre.append(node);
+      fragment.append(pre);
+    } else {
+      fragment.append(node);
+    }
+    offset = match.index + token.length;
+  }
+  fragment.append(text.slice(offset));
+  container.replaceChildren(fragment);
+}
+
+function addCopy(bubble, text) {
+  if (!text) return;
+  const button = document.createElement("button");
+  button.className = "message-copy";
+  button.textContent = "Copy";
+  button.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      button.textContent = "Copied";
+    } catch {
+      button.textContent = "Copy failed";
+    }
+    setTimeout(() => { button.textContent = "Copy"; }, 1500);
+  };
+  bubble.querySelector(".message-role").append(button);
+}
+
+function addStats(bubble, stats, settings) {
+  if (!stats) return;
+  const span = document.createElement("span");
+  span.className = "message-perf";
+  span.hidden = settings.showPerfStats === false;
+  span.textContent = `${(stats.durationMs / 1000).toFixed(1)}s`;
+  bubble.querySelector(".message-meta").append(span);
+}
+
+// Render stored messages and live responses using the same metadata and copy behavior.
 export function renderMessageBubble(container, message, isStreaming = false, settings = {}) {
-  const isUser = message.role === "user";
-  const bubble = document.createElement("div");
-  bubble.className = `message-bubble ${isUser ? "user" : "assistant"}`;
-  if (isStreaming) bubble.classList.add("streaming");
-
-  let contentHtml = "";
-
-  if (isUser && Array.isArray(message.content)) {
-    const textPart = message.content.find((p) => p.type === "text");
-    const imageParts = message.content.filter((p) => p.type === "image");
-    const audioParts = message.content.filter((p) => p.type === "audio");
-
-    contentHtml += `<div class="message-text">${escapeHtml(textPart?.value || "")}</div>`;
-
-    if (imageParts.length > 0) {
-      contentHtml += '<div class="message-attachments">';
-      for (const img of imageParts) {
-        const src = typeof img.value === "string" && img.value.startsWith("data:")
-          ? img.value
-          : "";
-        if (src) {
-          contentHtml += `<img src="${src}" class="attachment-image" alt="Attached image" />`;
-        }
-      }
-      contentHtml += "</div>";
+  const user = message.role === "user";
+  const bubble = document.createElement("article");
+  bubble.className = `message-bubble ${user ? "user" : "assistant"}`;
+  bubble.classList.toggle("streaming", isStreaming);
+  bubble.innerHTML = `<div class="message-role">${user ? "You" : "Gemini Nano"}<div class="message-meta"></div></div>
+    <div class="message-text"></div>`;
+  if (message.timestamp) {
+    const time = document.createElement("time");
+    time.className = "message-time";
+    time.hidden = settings.showTimestamp === false;
+    time.dateTime = message.timestamp;
+    time.textContent = new Date(message.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    bubble.querySelector(".message-meta").append(time);
+  }
+  const parts = Array.isArray(message.content) ? message.content : [];
+  const text = typeof message.content === "string" ? message.content : parts.find((part) => part.type === "text")?.value || "";
+  const body = bubble.querySelector(".message-text");
+  if (user) body.textContent = text;
+  else if (!isStreaming) formatResponse(body, text);
+  for (const { type, value, label } of parts) {
+    if (type === "reference") {
+      const reference = document.createElement("details");
+      reference.className = "saved-reference";
+      const summary = document.createElement("summary");
+      summary.textContent = label;
+      const excerpt = document.createElement("blockquote");
+      excerpt.textContent = value;
+      reference.append(summary, excerpt);
+      bubble.append(reference);
+    } else if (type === "image" && value.startsWith("data:image/")) {
+      const image = new Image();
+      image.loading = "lazy";
+      image.alt = "Attached image";
+      image.src = value;
+      bubble.append(image);
+    } else if (type === "audio" && value.startsWith("data:audio/")) {
+      const audio = document.createElement("audio");
+      audio.controls = true;
+      audio.preload = "none";
+      audio.src = value;
+      bubble.append(audio);
     }
-
-    if (audioParts.length > 0) {
-      contentHtml += '<div class="message-attachments">';
-      for (const audio of audioParts) {
-        contentHtml += `<div class="attachment-audio">🎤 Audio message</div>`;
-      }
-      contentHtml += "</div>";
-    }
-  } else {
-    const text = typeof message.content === "string" ? message.content : "";
-    contentHtml = `<div class="message-text">${formatAssistantText(text)}</div>`;
   }
-
-  let metaHtml = "";
-  if (settings.showTimestamp !== false && message.timestamp) {
-    const timeString = new Date(message.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-    metaHtml += `<span class="message-time">${timeString}</span>`;
-  }
-  if (settings.showPerfStats !== false && message.perfStats) {
-    const { durationMs, toksPerSec } = message.perfStats;
-    metaHtml += `<span class="message-perf">${(durationMs / 1000).toFixed(1)}s • ${toksPerSec} tok/s</span>`;
-  }
-
-  bubble.innerHTML = `
-    <div class="message-role">
-      ${isUser ? "You" : "Gemini Nano"}
-      ${metaHtml ? `<div class="message-meta">${metaHtml}</div>` : ""}
-    </div>
-    ${contentHtml}
-    ${!isStreaming ? '<button class="message-copy" title="Copy">📋</button>' : ""}
-  `;
-
-  const copyBtn = bubble.querySelector(".message-copy");
-  if (copyBtn) {
-    copyBtn.addEventListener("click", () => {
-      const text = typeof message.content === "string"
-        ? message.content
-        : message.content.find((p) => p.type === "text")?.value || "";
-      navigator.clipboard.writeText(text);
-      copyBtn.textContent = "✓";
-      setTimeout(() => { copyBtn.textContent = "📋"; }, 1500);
-    });
-  }
-
-  container.appendChild(bubble);
+  if (!isStreaming) addCopy(bubble, text);
+  addStats(bubble, message.perfStats, settings);
+  container.append(bubble);
   return bubble;
 }
 
+// Avoid reparsing the entire response as Markdown for each token.
 export function updateStreamingBubble(bubble, text) {
-  const textEl = bubble.querySelector(".message-text");
-  if (textEl) {
-    textEl.innerHTML = formatAssistantText(text);
-  }
+  bubble.querySelector(".message-text").textContent = text;
 }
 
+// Preserve the original Markdown for copying after formatting.
 export function finalizeStreamingBubble(bubble, perfStats = null, settings = {}) {
   bubble.classList.remove("streaming");
-  const copyBtn = document.createElement("button");
-  copyBtn.className = "message-copy";
-  copyBtn.title = "Copy";
-  copyBtn.textContent = "📋";
-  copyBtn.addEventListener("click", () => {
-    const textEl = bubble.querySelector(".message-text");
-    navigator.clipboard.writeText(textEl?.textContent || "");
-    copyBtn.textContent = "✓";
-    setTimeout(() => { copyBtn.textContent = "📋"; }, 1500);
-  });
-  bubble.appendChild(copyBtn);
-
-  if (perfStats && settings.showPerfStats !== false) {
-    let roleEl = bubble.querySelector(".message-role");
-    let metaEl = roleEl.querySelector(".message-meta");
-    if (!metaEl) {
-      metaEl = document.createElement("div");
-      metaEl.className = "message-meta";
-      roleEl.appendChild(metaEl);
-    }
-    const { durationMs, toksPerSec } = perfStats;
-    const perfHtml = `<span class="message-perf">${(durationMs / 1000).toFixed(1)}s • ${toksPerSec} tok/s</span>`;
-    metaEl.innerHTML += perfHtml;
-  }
-}
-
-function escapeHtml(text) {
-  const div = document.createElement("div");
-  div.textContent = text;
-  return div.innerHTML;
-}
-
-function formatAssistantText(text) {
-  let html = escapeHtml(text);
-  // Match code blocks even if the closing ``` hasn't streamed in yet
-  html = html.replace(/```(\w*)\n([\s\S]*?)(?:```|$)/g, "<pre><code>$2</code></pre>");
-  html = html.replace(/`([^`]+)(?:`|$)/g, "<code>$1</code>");
-  html = html.replace(/\*\*(.*?)(?:\*\*|$)/g, "<strong>$1</strong>");
-  html = html.replace(/\*(?!\s)(.*?)(?<!\s)(?:\*|$)/g, "<em>$1</em>");
-  html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
-  html = html.replace(/\n/g, "<br>");
-  return html;
+  const body = bubble.querySelector(".message-text");
+  const text = body.textContent;
+  formatResponse(body, text);
+  addCopy(bubble, text);
+  addStats(bubble, perfStats, settings);
 }

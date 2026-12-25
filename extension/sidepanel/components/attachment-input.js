@@ -1,127 +1,161 @@
-export function renderAttachmentInput(container, onAttach) {
+// Keep files and microphone access scoped to the current conversation.
+export function renderAttachmentInput(container, aiManager, setBusy, report) {
   container.innerHTML = `
     <div class="attachment-input">
-      <button id="attach-image" class="btn-icon" title="Attach image">🖼️</button>
-      <button id="attach-audio" class="btn-icon" title="Attach audio / record">🎤</button>
+      <button id="use-page" type="button" title="Attach text from the active tab to your next message">Use page</button>
+      <button id="attach-image" aria-label="Attach image" title="Attach image">Image</button>
+      <button id="attach-audio" aria-label="Attach audio file" title="Attach audio file">Audio</button>
+      <button id="record-audio" class="btn btn-secondary btn-sm">Record</button>
     </div>
-    <div class="attachment-preview" id="attachment-preview"></div>
-    <input type="file" id="image-file-input" accept="image/*" style="display:none" />
-    <input type="file" id="audio-file-input" accept="audio/*" style="display:none" />
+    <div class="attachment-preview" id="attachment-preview" aria-live="polite"></div>
+    <input type="file" id="image-file-input" accept="image/*" hidden />
+    <input type="file" id="audio-file-input" accept="audio/*" hidden />
   `;
 
   const attachments = [];
-  let mediaRecorder = null;
-  let audioChunks = [];
+  const signal = aiManager.sessionSignal;
+  const preview = container.querySelector("#attachment-preview");
+  const recordButton = container.querySelector("#record-audio");
+  let recorder = null;
+  let pending = 0;
 
-  const previewEl = container.querySelector("#attachment-preview");
-
-  function renderPreviews() {
-    previewEl.innerHTML = attachments
-      .map(
-        (a, i) => `
-        <div class="attachment-chip" data-index="${i}">
-          ${a.type === "image" ? `<img src="${a.dataUrl}" class="chip-thumb" />` : '<span class="chip-audio">🎤 Audio</span>'}
-          <button class="chip-remove" data-index="${i}">✕</button>
-        </div>
-      `
-      )
-      .join("");
-
-    previewEl.querySelectorAll(".chip-remove").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        attachments.splice(parseInt(btn.dataset.index, 10), 1);
-        renderPreviews();
-        onAttach(attachments.slice());
-      });
-    });
-
-    onAttach(attachments.slice());
+  function isActive() {
+    return !signal.aborted && preview.isConnected;
   }
 
-  container.querySelector("#attach-image").addEventListener("click", () => {
-    container.querySelector("#image-file-input").click();
-  });
+  function changePending(delta) {
+    pending += delta;
+    setBusy(pending > 0);
+  }
 
-  container.querySelector("#image-file-input").addEventListener("change", async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const dataUrl = await readFileAsDataUrl(file);
-    attachments.push({ type: "image", dataUrl, file });
-    renderPreviews();
-    e.target.value = "";
-  });
-
-  const audioBtn = container.querySelector("#attach-audio");
-  audioBtn.addEventListener("click", () => {
-    if (mediaRecorder && mediaRecorder.state === "recording") {
-      mediaRecorder.stop();
-      audioBtn.textContent = "🎤";
-      audioBtn.title = "Attach audio / record";
-      return;
-    }
-
-    const hasAudioFile = confirm("OK to record from microphone.\nCancel to pick an audio file.");
-    if (!hasAudioFile) {
-      container.querySelector("#audio-file-input").click();
-      return;
-    }
-
-    navigator.mediaDevices.getUserMedia({ audio: true }).then((stream) => {
-      mediaRecorder = new MediaRecorder(stream);
-      audioChunks = [];
-      mediaRecorder.ondataavailable = (e) => audioChunks.push(e.data);
-      mediaRecorder.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(audioChunks, { type: "audio/webm" });
-        const dataUrl = await blobToDataUrl(blob);
-        attachments.push({ type: "audio", dataUrl, blob });
+  function renderPreviews() {
+    preview.replaceChildren();
+    attachments.forEach(({ type, dataUrl }, index) => {
+      const chip = document.createElement("div");
+      chip.className = "attachment-chip";
+      chip.dataset.index = index;
+      if (type === "image") {
+        const image = document.createElement("img");
+        image.src = dataUrl;
+        image.className = "chip-thumb";
+        image.alt = "Attached image";
+        chip.append(image);
+      } else {
+        const label = document.createElement("span");
+        label.className = "chip-audio";
+        label.textContent = "Audio";
+        chip.append(label);
+      }
+      const remove = document.createElement("button");
+      remove.className = "chip-remove";
+      remove.textContent = "×";
+      remove.setAttribute("aria-label", `Remove ${type} attachment ${index + 1}`);
+      remove.addEventListener("click", () => {
+        attachments.splice(index, 1);
         renderPreviews();
-      };
-      mediaRecorder.start();
-      audioBtn.textContent = "⏹️";
-      audioBtn.title = "Stop recording";
-    }).catch(() => {
-      container.querySelector("#audio-file-input").click();
+        const buttons = preview.querySelectorAll("button");
+        (buttons[index] ?? buttons[index - 1] ?? container.querySelector(`#attach-${type}`)).focus();
+      });
+      chip.append(remove);
+      preview.append(chip);
     });
-  });
+  }
 
-  container.querySelector("#audio-file-input").addEventListener("change", async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const dataUrl = await readFileAsDataUrl(file);
-    attachments.push({ type: "audio", dataUrl, file });
-    renderPreviews();
-    e.target.value = "";
+  async function addAttachment(file, type) {
+    if (!isActive()) return;
+    if (!aiManager.supportsAttachment(type) || !file.type.startsWith(`${type}/`) || !file.size) {
+      report(`Choose a supported, non-empty ${type} file.`);
+      return;
+    }
+    changePending(1);
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(file);
+      });
+      if (!isActive()) return;
+      attachments.push({ type, dataUrl });
+      renderPreviews();
+    } catch (error) {
+      if (isActive()) report(`Cannot read ${type}: ${error.message}`);
+    } finally {
+      changePending(-1);
+    }
+  }
+
+  for (const type of ["image", "audio"]) {
+    const button = container.querySelector(`#attach-${type}`);
+    const input = container.querySelector(`#${type}-file-input`);
+    if (!aiManager.supportsAttachment(type)) {
+      button.disabled = input.disabled = true;
+      button.title = `This model session does not support ${type}.`;
+      continue;
+    }
+    button.addEventListener("click", () => input.click());
+    input.addEventListener("change", () => {
+      const file = input.files[0];
+      input.value = "";
+      if (file) addAttachment(file, type);
+    });
+  }
+
+  recordButton.disabled = !aiManager.supportsAttachment("audio") ||
+    !navigator.mediaDevices?.getUserMedia || !globalThis.MediaRecorder;
+  recordButton.title = recordButton.disabled ? "Audio recording unavailable" : "Record microphone audio";
+  recordButton.addEventListener("click", async () => {
+    recordButton.disabled = true;
+    if (recorder) {
+      if (recorder.state !== "inactive") recorder.stop();
+      return;
+    }
+    changePending(1);
+    let stream;
+    const release = () => {
+      if (recorder) {
+        recorder.onerror = null;
+        recorder.onstop = null;
+        recorder.ondataavailable = null;
+      }
+      stream?.getTracks().forEach(track => track.stop());
+      signal.removeEventListener("abort", release);
+      recorder = null;
+      changePending(-1);
+      recordButton.textContent = "Record";
+      recordButton.disabled = false;
+    };
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!isActive()) return release();
+      const chunks = [];
+      recorder = new MediaRecorder(stream);
+      recorder.ondataavailable = event => chunks.push(event.data);
+      recorder.onerror = () => {
+        if (isActive()) report("Recording failed. Try attaching an audio file.");
+        release();
+      };
+      recorder.onstop = () => {
+        if (isActive()) addAttachment(new Blob(chunks, { type: recorder.mimeType }), "audio");
+        release();
+      };
+      signal.addEventListener("abort", release, { once: true });
+      recorder.start();
+      recordButton.textContent = "Stop recording";
+      recordButton.disabled = false;
+    } catch (error) {
+      release();
+      if (isActive()) report(`Cannot record audio: ${error.message}`);
+    }
   });
 
   return {
-    getAttachments: () => attachments.slice(),
-    clearAttachments: () => {
+    addAttachment,
+    takeAttachments() {
+      const parts = attachments.map(({ type, dataUrl }) => ({ type, value: dataUrl }));
       attachments.length = 0;
-      renderPreviews();
+      preview.replaceChildren();
+      return parts;
     },
-    addAttachment: async (file) => {
-      if (!file) return;
-      const type = file.type.startsWith("audio/") ? "audio" : "image";
-      const dataUrl = await readFileAsDataUrl(file);
-      attachments.push({ type, dataUrl, file });
-      renderPreviews();
-    }
   };
-}
-
-function readFileAsDataUrl(file) {
-  return new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.readAsDataURL(file);
-  });
-}
-
-function blobToDataUrl(blob) {
-  return new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.readAsDataURL(blob);
-  });
 }

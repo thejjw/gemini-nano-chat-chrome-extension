@@ -1,1 +1,9 @@
-This extension does not collect, transmit, or store any of your personal browsing data. 
+Gemini Nano Chat does not read your browsing history or monitor tabs. The extension uses Chrome's on-device Prompt API; it does not upload prompts, attachments, recordings or replies to a server. Chrome manages model downloads. Following an external link opens that website under its own privacy policy.
+
+Only when you request it, the extension attaches selected text or extracts the current page title and up to 6,000 characters of page text for review. Attaching text does not send it to the model or save it in chat history. Review it for private information before sending your message. The extension uses contextMenus, activeTab and scripting without permanent site access.
+
+Pending menu actions are held in browser session memory until collected, the window closes, the extension resets or the browser restarts. Actions older than five minutes are ignored. Sent selections and excerpts become part of local chat history. The extension is disabled in Incognito windows to avoid saving private browsing content in a regular profile.
+
+Chats, sent attachments, settings and your acknowledgment are saved in this Chrome profile using chrome.storage.local, not Chrome Sync. Microphone access is requested only when you choose Record. Recordings are attached for your review before sending.
+
+Delete a chat to remove it and its attachments. Starting a new chat at the history limit can remove older chats after confirmation. Reset All Data in Settings clears the extension's local data, not Chrome's model.

@@ -1,304 +1,135 @@
-/*
- * Gemini Nano Chat - sidepanel.js
- * SPDX-License-Identifier: zlib-acknowledgement
+/* SPDX-License-Identifier: zlib-acknowledgement
  * Copyright (c) 2026 @thejjw
-*/
-
-const DEBUG = true;
-
-function dbg(label, ...args) {
-  if (DEBUG) console.log(`[DBG][sidepanel][${label}]`, ...args);
-}
+ */
 
 import { AIManager } from "../lib/ai-manager.js";
 import * as storage from "../lib/storage.js";
-import { LANGUAGE_NOTE } from "../lib/constants.js";
 import { renderVersionError } from "./components/version-error.js";
 import { renderDisclaimerModal } from "./components/disclaimer-modal.js";
-import { renderDownloadOverlay, updateDownloadProgress } from "./components/download-overlay.js";
+import { renderDownloadOverlay } from "./components/download-overlay.js";
 import { renderSettingsPanel } from "./components/settings-panel.js";
 import { renderChatList } from "./components/chat-list.js";
 import { renderChatView } from "./components/chat-view.js";
 
-const appEl = document.getElementById("app");
-const mainContent = document.getElementById("main-content");
-const header = document.getElementById("app-header");
+const panel = document.getElementById("main-content");
 const settingsBtn = document.getElementById("settings-btn");
-const footer = document.getElementById("app-footer");
-
-const aiManager = new AIManager();
-let activeChatId = null;
-let chatViewActive = false;
-
-init();
+const ai = new AIManager();
+let language;
+let updateSettings;
+let generation = 0;
 
 async function init() {
-  dbg("init", "starting");
-  const hasPromptAPI = "LanguageModel" in window;
-  dbg("init", "hasPromptAPI =", hasPromptAPI);
-
-  if (!hasPromptAPI) {
-    renderVersionError(mainContent);
-    settingsBtn.style.display = "none";
-    return;
-  }
-
-  const disclaimerAccepted = await storage.getDisclaimerAccepted();
-  dbg("init", "disclaimerAccepted =", disclaimerAccepted);
-  if (!disclaimerAccepted) {
-    showDisclaimer();
-    return;
-  }
-
-  await checkModelAndProceed();
-}
-
-function showDisclaimer() {
-  dbg("showDisclaimer");
-  renderDisclaimerModal(
-    appEl,
-    async () => {
-      dbg("disclaimer", "accepted");
-      await storage.setDisclaimerAccepted(true);
-      await checkModelAndProceed();
-    },
-    () => {
-      mainContent.innerHTML = '<div class="centered-message"><p>Please accept the disclaimer to use this extension.</p></div>';
-    }
-  );
-}
-
-async function checkModelAndProceed() {
-  const modelState = await storage.getModelState();
-  dbg("checkModelAndProceed", "modelState =", JSON.stringify(modelState));
-
-  if (modelState.state === "loaded" || modelState.state === "available") {
-    dbg("checkModelAndProceed", "model loaded or available, showing chat");
-    showChatInterface();
-    return;
-  }
-
-  if (modelState.state === "unknown") {
-    dbg("checkModelAndProceed", "state unknown, sending CHECK_AVAILABILITY");
-    chrome.runtime.sendMessage({ type: "CHECK_AVAILABILITY" });
-  }
-
-  showDownloadOverlay(modelState);
-}
-
-function showDownloadOverlay(modelState) {
-  dbg("showDownloadOverlay", "state =", modelState.state);
-  settingsBtn.style.display = "none";
-  header.querySelector("h1").textContent = "Gemini Nano Chat";
-
-  storage.getSetting("language").then((lang) => {
-    dbg("showDownloadOverlay", "language =", lang);
-    renderDownloadOverlay(mainContent, modelState, onStartDownload, onCancelDownload, lang || "en");
+  if (!globalThis.LanguageModel) return renderVersionError(panel);
+  if (await storage.getDisclaimerAccepted()) return setup();
+  renderDisclaimerModal(panel, () => {
+    storage.setDisclaimerAccepted(true).then(setup).catch(showError);
+  }, () => {
+    panel.innerHTML = `<section class="setup"><p>Review the terms to start chatting.</p>
+      <button class="btn btn-primary">Review terms</button></section>`;
+    panel.querySelector("button").onclick = () => init().catch(showError);
   });
 }
 
-function onStartDownload(language) {
-  dbg("onStartDownload", "language =", language);
-  storage.setSetting("language", language);
-  aiManager.setLanguage(language);
-  chrome.runtime.sendMessage({ type: "START_DOWNLOAD", language });
-  renderDownloadOverlay(mainContent, { state: "downloading", progress: 0 }, onStartDownload, onCancelDownload, language);
+async function setup() {
+  const current = ++generation;
+  settingsBtn.hidden = true;
+  panel.replaceChildren();
+  ai.destroySession();
+  const saved = await storage.getSetting("language");
+  if (current !== generation) return;
+  language = saved;
+  renderDownloadOverlay(panel, language, (selected) => {
+    if (current !== generation) return;
+    navigate(async () => {
+      if (selected !== language) await storage.setSetting("language", selected);
+      language = selected;
+      ai.setLanguage(language);
+      return storage.getActiveChatId();
+    });
+  });
 }
 
-function onCancelDownload() {
-  dbg("onCancelDownload");
-  chrome.runtime.sendMessage({ type: "CANCEL_DOWNLOAD" });
+function showError(error, container = panel) {
+  container.innerHTML = `<section class="setup"><p role="alert"></p>
+    <button class="btn btn-primary">Try again</button></section>`;
+  container.querySelector("p").textContent = error.message;
+  container.querySelector("button").onclick = () => init().catch(showError);
 }
 
-chrome.runtime.onMessage.addListener((message, sender) => {
-  dbg("onMessage", "received:", JSON.stringify(message), "from:", sender.url || "unknown");
-
-  if (message.type === "MODEL_STATE_UPDATE") {
-    if (message.state === "loaded" || message.state === "available") {
-      dbg("onMessage", "model loaded/available via message");
-      showChatInterface();
-    } else if (message.state === "downloading") {
-      if (!chatViewActive) {
-        showDownloadOverlay({ state: "downloading", progress: message.progress });
-      }
-    } else if (message.state === "downloadable" || message.state === "unavailable") {
-      if (!chatViewActive) {
-        showDownloadOverlay({ state: message.state === "unavailable" ? "unavailable" : "downloadable", progress: 0 });
-      }
-    } else {
-      dbg("onMessage", "unhandled state:", message.state, "- treating as downloadable");
-      if (!chatViewActive) {
-        showDownloadOverlay({ state: "downloadable", progress: 0 });
-      }
-    }
-  }
-
-  if (message.type === "DOWNLOAD_PROGRESS") {
-    if (!chatViewActive) {
-      updateDownloadProgress(mainContent, message.progress);
-    }
-  }
-});
-
-chrome.storage.onChanged.addListener((changes) => {
-  dbg("storageChanged", Object.keys(changes).map((k) => `${k}: ${changes[k].oldValue} -> ${changes[k].newValue}`).join(", "));
-  const ms = changes.modelState;
-  if (ms && (ms.newValue === "loaded" || ms.newValue === "available") && !chatViewActive) {
-    dbg("storageChanged", "model loaded/available via storage, showing chat");
-    showChatInterface();
-  }
-  if (changes.downloadProgress && !chatViewActive) {
-    updateDownloadProgress(mainContent, changes.downloadProgress.newValue);
-  }
-});
-
-async function showChatInterface() {
-  dbg("showChatInterface");
-  chatViewActive = true;
-  settingsBtn.style.display = "inline-block";
-
-  const lang = await storage.getSetting("language");
-  aiManager.setLanguage(lang || "en");
-
-  activeChatId = await storage.getActiveChatId();
-  dbg("showChatInterface", "activeChatId =", activeChatId);
-
-  let chats = await storage.getChats();
-  if (!activeChatId || !chats.some(c => c.id === activeChatId)) {
-    if (chats.length === 0) {
-      const newChat = await storage.createChat();
-      chats.push(newChat);
-    }
-    activeChatId = chats[0].id;
-    await storage.setActiveChatId(activeChatId);
-  }
-
-  renderMainLayout();
-}
-
-async function renderMainLayout() {
-  mainContent.innerHTML = `
-    <div class="main-layout">
-      <aside class="sidebar" id="sidebar"></aside>
-      <main class="content" id="content"></main>
-    </div>
-  `;
-
-  const sidebar = document.getElementById("sidebar");
-  const content = document.getElementById("content");
-
-  await renderChatList(sidebar, activeChatId, onSelectChat, onNewChat, onDeleteChat);
-  await loadChatContent(content);
-}
-
-async function onSelectChat(chatId) {
-  if (chatId === activeChatId) return;
-  activeChatId = chatId;
-  await storage.setActiveChatId(chatId);
-  await aiManager.destroySession();
-
-  const content = document.getElementById("content");
-  const sidebar = document.getElementById("sidebar");
-  await renderChatList(sidebar, activeChatId, onSelectChat, onNewChat, onDeleteChat);
-  await loadChatContent(content);
-}
-
-async function onNewChat() {
-  const chat = await storage.createChat();
-  activeChatId = chat.id;
-
-  const content = document.getElementById("content");
-  const sidebar = document.getElementById("sidebar");
-  await renderChatList(sidebar, activeChatId, onSelectChat, onNewChat, onDeleteChat);
-  await loadChatContent(content);
-}
-
-async function onDeleteChat(chatId) {
-  if (!confirm("Are you sure you want to delete this chat?")) return;
-  const wasActive = (chatId === activeChatId);
-  await storage.deleteChat(chatId);
-
-  if (wasActive) {
-    await aiManager.destroySession();
-    let chats = await storage.getChats();
-    if (chats.length === 0) {
-      const newChat = await storage.createChat();
-      chats.push(newChat);
-    }
-    activeChatId = chats[0].id;
-    await storage.setActiveChatId(activeChatId);
-  }
-
-  const content = document.getElementById("content");
-  const sidebar = document.getElementById("sidebar");
-  if (sidebar && content) {
-    await renderChatList(sidebar, activeChatId, onSelectChat, onNewChat, onDeleteChat);
-    if (wasActive) {
-      await loadChatContent(content);
-    }
-  }
-}
-
-async function loadChatContent(container) {
-  if (!activeChatId) {
-    container.innerHTML = '<div class="centered-message"><p>Select a chat or create a new one.</p></div>';
-    return;
-  }
-
-  const chats = await storage.getChats();
-  const chat = chats.find((c) => c.id === activeChatId);
-
-  if (!chat) {
-    container.innerHTML = '<div class="centered-message"><p>Chat not found.</p></div>';
-    return;
-  }
-
+// Detach the old composer before awaiting storage so its queue cannot enter the next chat.
+async function navigate(chooseChat) {
+  const current = ++generation;
+  settingsBtn.hidden = true;
+  updateSettings = null;
+  panel.innerHTML = `<nav aria-label="Chats" inert></nav>
+    <main><p class="loading" role="status">Opening chat...</p></main>`;
+  const nav = panel.querySelector("nav");
+  const content = panel.querySelector("main");
   try {
-    await aiManager.createSessionForChat(chat);
-  } catch (e) {
-    container.innerHTML = `<div class="centered-message error"><p>Failed to create session: ${escapeHtml(e.message)}</p></div>`;
-    return;
-  }
+    ai.destroySession();
+    const id = await chooseChat();
+    if (current !== generation) return;
+    const chat = await storage.openChat(id);
+    if (current !== generation) return;
 
-  const settings = await storage.getAllSettings();
-  renderChatView(container, chat, aiManager, onChatUpdated, settings);
-}
-
-function onChatUpdated() {
-  const sidebar = document.getElementById("sidebar");
-  if (sidebar) {
-    renderChatList(sidebar, activeChatId, onSelectChat, onNewChat, onDeleteChat);
-  }
-}
-
-settingsBtn.addEventListener("click", () => {
-  const existing = document.getElementById("settings-overlay");
-  if (existing) {
-    existing.remove();
-    return;
-  }
-
-  const overlay = document.createElement("div");
-  overlay.id = "settings-overlay";
-  overlay.className = "settings-overlay-container";
-  appEl.appendChild(overlay);
-
-  renderSettingsPanel(overlay, async (changed) => {
-    overlay.remove();
-    if (changed && chatViewActive) {
-      const lang = await storage.getSetting("language");
-      aiManager.setLanguage(lang || "en");
-
-      const sidebar = document.getElementById("sidebar");
-      if (sidebar) {
-        await renderChatList(sidebar, activeChatId, onSelectChat, onNewChat, onDeleteChat);
+    async function startNew() {
+      // Keep the draft and current session intact if eviction is declined.
+      nav.inert = settingsBtn.disabled = true;
+      try {
+        const created = await storage.createChat(count => {
+          const oldest = count === 1 ? "the oldest chat" : `the ${count} oldest chats`;
+          return confirm(`Starting a new chat will delete ${oldest} to stay within your history limit. Continue?`);
+        });
+        if (created && current === generation) navigate(() => created.id);
+      } catch (error) {
+        if (current === generation) alert(`Cannot create chat: ${error.message}`);
+      } finally {
+        nav.inert = settingsBtn.disabled = false;
       }
     }
-  });
-});
 
-function escapeHtml(text) {
-  const div = document.createElement("div");
-  div.textContent = text;
-  return div.innerHTML;
+    const refresh = () => renderChatList(nav, chat.id,
+      next => navigate(() => next), startNew,
+      id => {
+        if (confirm("Delete this chat and its attachments?")) navigate(() => storage.deleteChat(id));
+      });
+    await refresh();
+    if (current !== generation) return;
+    // Restoring a long transcript must not block switching or deleting chats.
+    nav.inert = false;
+    settingsBtn.hidden = false;
+    settingsBtn.onclick = () => openSettings(refresh).catch(showError);
+    try {
+      await ai.createSessionForChat(chat);
+      if (current !== generation) return;
+      const settings = await storage.getAllSettings();
+      if (current !== generation) return;
+      updateSettings = renderChatView(content, chat, ai, refresh, settings);
+    } catch (error) {
+      if (current === generation) showError(error, content);
+    }
+  } catch (error) {
+    if (current === generation) showError(error);
+  }
 }
+
+async function openSettings(refresh) {
+  const dialog = document.createElement("dialog");
+  dialog.setAttribute("aria-label", "Settings");
+  document.body.append(dialog);
+  dialog.onclose = () => dialog.remove();
+  await renderSettingsPanel(dialog, (changed) => {
+    dialog.close();
+    if (changed) applySettings(refresh).catch(showError);
+  });
+  dialog.showModal();
+}
+
+async function applySettings(refresh) {
+  const settings = await storage.getAllSettings();
+  if (settings.language !== language) return setup();
+  updateSettings?.(settings);
+  await refresh();
+}
+
+init().catch(showError);
