@@ -1,23 +1,37 @@
 import * as storage from "../../lib/storage.js";
+import { DEFAULTS } from "../../lib/constants.js";
 import { renderMessageBubble, updateStreamingBubble, finalizeStreamingBubble } from "./message-bubble.js";
 import { renderQueueView, renderEditDialog } from "./queue-view.js";
 import { renderAttachmentInput } from "./attachment-input.js";
 
+// Bind this composer and its pending messages to one live model session.
 export function renderChatView(container, chat, aiManager, onChatUpdated, settings = {}) {
   const queue = [];
-  let isGenerating = false;
+  const session = aiManager.getActiveSession();
+  const signal = aiManager.sessionSignal;
+  let running = false;
+  let cancelled = false;
+  let attaching = false;
+  let editing = false;
+  let failedSave = null;
+  let scrollFrame = null;
 
   container.innerHTML = `
     <div class="chat-view">
-      <div class="chat-messages" id="chat-messages"></div>
+      <div class="chat-messages" id="chat-messages" role="log" aria-label="Conversation" tabindex="0"></div>
       <div id="queue-container"></div>
       <div class="context-usage" id="context-usage"></div>
+      <div id="chat-status" role="status"></div>
+      <div id="save-actions" hidden>
+        <button id="retry-save" class="btn btn-primary btn-sm">Retry save</button>
+        <button id="skip-save" class="btn btn-secondary btn-sm">Continue without saving</button>
+      </div>
       <div class="chat-input-area">
         <div id="attachment-area"></div>
         <div class="chat-input-row">
-          <textarea id="chat-input" placeholder="Type a message..." rows="1"></textarea>
-          <button id="send-btn" class="btn btn-primary btn-sm" title="Send">➤</button>
-          <button id="stop-btn" class="btn btn-secondary btn-sm" style="display:none" title="Stop">⏹</button>
+          <textarea id="chat-input" aria-label="Message" placeholder="Type a message..." rows="1"></textarea>
+          <button id="send-btn" class="btn btn-primary btn-sm" title="Send" aria-label="Send">➤</button>
+          <button id="stop-btn" class="btn btn-secondary btn-sm" style="display:none" title="Stop response" aria-label="Stop response">⏹</button>
         </div>
       </div>
     </div>
@@ -29,240 +43,240 @@ export function renderChatView(container, chat, aiManager, onChatUpdated, settin
   const stopBtn = container.querySelector("#stop-btn");
   const queueContainer = container.querySelector("#queue-container");
   const contextUsageEl = container.querySelector("#context-usage");
-  const attachmentArea = container.querySelector("#attachment-area");
+  const status = container.querySelector("#chat-status");
+  const saveActions = container.querySelector("#save-actions");
+  const attachmentHandler = renderAttachmentInput(container.querySelector("#attachment-area"), aiManager, busy => {
+    attaching = busy;
+    sendBtn.disabled = busy;
+  }, report);
 
-  const attachmentHandler = renderAttachmentInput(attachmentArea, () => {});
-  if (!aiManager.multimodalSupported) {
-    attachmentArea.style.opacity = "0.5";
-    attachmentArea.querySelectorAll('button, input').forEach(el => el.style.pointerEvents = 'none');
-    attachmentArea.title = "The device doesn't currently support multimodal mode according to browser.";
-    attachmentArea.style.cursor = "not-allowed";
+  if (!chat.messages.length) {
+    messagesEl.innerHTML = `<div class="empty-chat"><h2>What would you like to ask?</h2><p>Replies are generated on this device.</p><p>Enter sends. Shift+Enter adds a line.</p></div>`;
+  }
+  chat.messages.forEach(msg => renderMessageBubble(messagesEl, msg, false, settings));
+  scrollToBottom();
+  updateContextUsage();
+  session.addEventListener("contextoverflow", updateContextUsage, { signal });
+
+  function active() {
+    return messagesEl.isConnected && !signal.aborted;
   }
 
-  chat.messages.forEach((msg) => renderMessageBubble(messagesEl, msg, false, settings));
-  scrollToBottom();
+  function report(message) {
+    if (active()) status.textContent = message;
+  }
 
-  updateContextUsage();
-
-  async function updateContextUsage() {
-    const session = aiManager.getActiveSession();
-    if (session) {
-      contextUsageEl.textContent = `Context: ${session.contextUsage}/${session.contextWindow} tokens`;
-    } else {
-      contextUsageEl.textContent = "";
-    }
+  function updateContextUsage() {
+    const { contextUsage, contextWindow } = session;
+    const usage = Number.isFinite(contextUsage) && Number.isFinite(contextWindow)
+      ? `Context: ${contextUsage}/${contextWindow} tokens` : "";
+    contextUsageEl.textContent = aiManager.historyLimited
+      ? `${usage} Some saved messages are outside the model’s context.` : usage;
   }
 
   inputEl.addEventListener("input", () => {
     inputEl.style.height = "auto";
     inputEl.style.height = Math.min(inputEl.scrollHeight, 120) + "px";
   });
-
-  inputEl.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      sendMessage();
+  inputEl.addEventListener("keydown", event => {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    if (!event.repeat) sendMessage();
+  });
+  inputEl.addEventListener("paste", event => {
+    for (const file of event.clipboardData.files) {
+      const type = file.type.split("/")[0];
+      if (aiManager.supportsAttachment(type)) attachmentHandler.addAttachment(file, type);
     }
   });
-
-  inputEl.addEventListener("paste", (e) => {
-    if (!aiManager.multimodalSupported) return;
-    const items = (e.clipboardData || window.clipboardData).items;
-    if (!items) return;
-    
-    for (const item of items) {
-      if (item.type.startsWith("image/")) {
-        const file = item.getAsFile();
-        if (file) {
-          attachmentHandler.addAttachment(file);
-        }
-      }
-    }
-  });
-
   sendBtn.addEventListener("click", sendMessage);
-  stopBtn.addEventListener("click", () => aiManager.abortGeneration());
+  stopBtn.addEventListener("click", () => {
+    if (!active()) return;
+    cancelled = true;
+    stopBtn.disabled = true;
+    aiManager.abortGeneration();
+  });
+  container.querySelector("#retry-save").addEventListener("click", () => {
+    const message = failedSave;
+    if (!message || !active()) return;
+    failedSave = null;
+    saveActions.hidden = true;
+    drain(message);
+  });
+  container.querySelector("#skip-save").addEventListener("click", () => {
+    failedSave = null;
+    cancelled = false;
+    saveActions.hidden = true;
+    report("Message not saved.");
+    drain();
+  });
 
-  async function sendMessage() {
+  function sendMessage() {
+    if (!active()) return;
+    if (attaching) return report("Finish attaching or recording before sending.");
+    if (failedSave) return report("Retry or skip the failed save before sending.");
+    const limit = settings.maxQueuedMessages ?? DEFAULTS.maxQueuedMessages;
+    if (queue.length >= limit) return report(`Queue full (${limit}). Wait or remove a queued message.`);
     const text = inputEl.value.trim();
-    const attachments = attachmentHandler.getAttachments();
-
-    if (!text && attachments.length === 0) return;
-
-    const settings = await storage.getAllSettings();
-
-    if (isGenerating) {
-      if (queue.length >= settings.maxQueuedMessages) {
-        alert(`Queue full (${settings.maxQueuedMessages}/${settings.maxQueuedMessages}). Wait for responses or clear queued messages.`);
-        return;
-      }
-      queue.push(buildMessage(text, attachments));
-      attachmentHandler.clearAttachments();
-      inputEl.value = "";
-      inputEl.style.height = "auto";
-      renderQueue();
-      return;
-    }
-
-    const message = buildMessage(text, attachments);
-    attachmentHandler.clearAttachments();
+    const parts = attachmentHandler.takeAttachments();
+    if (!text && !parts.length) return;
+    if (parts.length && text) parts.unshift({ type: "text", value: text });
+    queue.push({ role: "user", content: parts.length ? parts : text, timestamp: new Date().toISOString() });
     inputEl.value = "";
     inputEl.style.height = "auto";
-
-    await processMessage(message);
+    inputEl.focus();
+    if (running || editing) renderQueue();
+    else drain();
   }
 
-  async function processMessage(message) {
-    isGenerating = true;
-    sendBtn.style.display = "none";
-    stopBtn.style.display = "inline-block";
-
-    renderMessageBubble(messagesEl, message);
-    scrollToBottom();
-
-    await storage.addMessage(chat.id, message.role, message.content);
-    onChatUpdated();
-
-    const responseBubble = renderMessageBubble(
-      messagesEl,
-      { role: "assistant", content: "", timestamp: new Date().toISOString() },
-      true,
-      settings
-    );
-    scrollToBottom();
-
+  async function save(message) {
     try {
-      let fullResponse = "";
-      const startTime = Date.now();
-      const session = aiManager.getActiveSession();
-      const startUsage = session ? session.contextUsage : 0;
+      const saved = await storage.addMessage(chat.id, message.role, message.content, message.perfStats);
+      if (!saved) throw new Error("Chat no longer exists.");
+    } catch (error) {
+      if (active()) {
+        failedSave = message;
+        saveActions.hidden = false;
+        report(`Message not saved: ${error.message}`);
+      }
+      return false;
+    }
+    if (!active()) return false;
+    try {
+      await onChatUpdated();
+    } catch (error) {
+      report(`Message saved, but the chat list could not refresh: ${error.message}`);
+    }
+    return active();
+  }
 
-      const promptContent = buildPromptContent(message);
-      await aiManager.sendStreamingMessage(promptContent, (chunk) => {
-        fullResponse += chunk;
-        updateStreamingBubble(responseBubble, fullResponse);
-        scrollToBottom();
+  // Acquire the queue synchronously, before even the first storage operation.
+  // A retry resumes at the failed write, never repeating a successful prompt.
+  async function drain(retry = null) {
+    if (running || failedSave || !active()) return;
+    running = true;
+    sendBtn.title = "Queue message";
+    sendBtn.setAttribute("aria-label", sendBtn.title);
+    try {
+      while (active() && (retry || (!editing && queue.length))) {
+        const message = retry ?? queue.shift();
+        if (!retry) {
+          renderQueue();
+          messagesEl.querySelector(".empty-chat")?.remove();
+          renderMessageBubble(messagesEl, message, false, settings);
+          scrollToBottom();
+        }
+        retry = null;
+        report("");
+        const isUser = message.role === "user";
+        stopBtn.style.display = isUser ? "inline-block" : "none";
+        stopBtn.disabled = false;
+        if (!await save(message) || !active()) break;
+        if (isUser && !cancelled) {
+          const answer = await generate(message.content);
+          stopBtn.style.display = "none";
+          if (!active() || (answer && !await save(answer))) break;
+        } else if (cancelled) {
+          report("Response stopped.");
+        }
+        cancelled = false;
+      }
+    } finally {
+      running = false;
+      stopBtn.style.display = "none";
+      sendBtn.title = "Send";
+      sendBtn.setAttribute("aria-label", sendBtn.title);
+    }
+  }
+
+  async function generate(content) {
+    const answer = { role: "assistant", content: "", timestamp: new Date().toISOString() };
+    const bubble = renderMessageBubble(messagesEl, answer, true, settings);
+    bubble.setAttribute("aria-busy", "true");
+    scrollToBottom();
+    const start = performance.now();
+    const usage = session.contextUsage;
+    let complete = false;
+    try {
+      await aiManager.sendStreamingMessage(content, chunk => {
+        if (cancelled || !active()) return;
+        const atEnd = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 48;
+        answer.content += chunk;
+        updateStreamingBubble(bubble, answer.content);
+        if (atEnd) scrollToBottom();
       });
-
-      const endTime = Date.now();
-      const durationMs = endTime - startTime;
-      const endUsage = session ? session.contextUsage : 0;
-      const tokensUsed = endUsage - startUsage;
-
-      let perfStats = null;
+      if (!active() || cancelled) return;
+      const durationMs = performance.now() - start;
+      const tokensUsed = session.contextUsage - usage;
       if (durationMs > 0 && tokensUsed > 0) {
-        perfStats = {
-          durationMs,
-          tokensUsed,
-          toksPerSec: (tokensUsed / (durationMs / 1000)).toFixed(1)
-        };
+        answer.perfStats = { durationMs, tokensUsed, toksPerSec: (tokensUsed * 1000 / durationMs).toFixed(1) };
       }
-
-      finalizeStreamingBubble(responseBubble, perfStats, settings);
-      await storage.addMessage(chat.id, "assistant", fullResponse, perfStats);
-      onChatUpdated();
-
-      updateContextUsage();
-    } catch (e) {
-      if (e.name !== "AbortError") {
-        updateStreamingBubble(responseBubble, `Error: ${e.message}`);
-        finalizeStreamingBubble(responseBubble);
+      if (answer.content) {
+        complete = true;
+        return answer;
+      }
+      report("The model returned an empty response.");
+    } catch (error) {
+      if (error.name === "AbortError" || cancelled) report("Response stopped.");
+      else if (error.name === "QuotaExceededError") report("Message too large for the model. Try a shorter prompt or fewer attachments.");
+      else report(`Response failed: ${error.message}`);
+    } finally {
+      if (active()) {
+        bubble.removeAttribute("aria-busy");
+        if (answer.content) {
+          finalizeStreamingBubble(bubble, answer.perfStats, settings);
+          if (!complete) {
+            const note = document.createElement("small");
+            note.textContent = "Incomplete response · Not saved";
+            bubble.append(note);
+          }
+        } else bubble.remove();
+        updateContextUsage();
       }
     }
-
-    isGenerating = false;
-    sendBtn.style.display = "inline-block";
-    stopBtn.style.display = "none";
-
-    if (queue.length > 0) {
-      const next = queue.shift();
-      renderQueue();
-      await processMessage(next);
-    }
-  }
-
-  function buildMessage(text, attachments) {
-    if (attachments.length === 0) {
-      return { role: "user", content: text, timestamp: new Date().toISOString() };
-    }
-    const parts = [];
-    if (text) parts.push({ type: "text", value: text });
-    for (const a of attachments) {
-      parts.push({
-        type: a.type,
-        value: a.dataUrl,
-      });
-    }
-    return { role: "user", content: parts, timestamp: new Date().toISOString() };
-  }
-
-  function buildPromptContent(message) {
-    if (typeof message.content === "string") {
-      return message.content;
-    }
-    const contentParts = message.content.map((part) => {
-      if (part.type === "text") return { type: "text", value: part.value };
-      if (part.type === "image") {
-        const blob = dataUrlToBlob(part.value);
-        return { type: "image", value: blob };
-      }
-      if (part.type === "audio") {
-        const blob = dataUrlToBlob(part.value);
-        return { type: "audio", value: blob };
-      }
-      return part;
-    });
-    return [{ role: message.role, content: contentParts }];
-  }
-
-  function dataUrlToBlob(dataUrl) {
-    const [meta, data] = dataUrl.split(",");
-    const mime = meta.match(/:(.*?);/)[1];
-    const binary = atob(data);
-    const array = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) array[i] = binary.charCodeAt(i);
-    return new Blob([array], { type: mime });
   }
 
   function renderQueue() {
-    renderQueueView(
-      queueContainer,
-      queue,
-      (index) => {
-        queue.splice(index, 1);
+    renderQueueView(queueContainer, queue, index => {
+      queue.splice(index, 1);
+      renderQueue();
+    }, (from, to) => {
+      const [item] = queue.splice(from, 1);
+      queue.splice(to, 0, item);
+      renderQueue();
+    }, index => {
+      const item = queue[index];
+      const parts = Array.isArray(item.content) ? item.content : null;
+      const text = parts?.find(part => part.type === "text");
+      editing = true;
+      function resume() {
+        editing = false;
         renderQueue();
-      },
-      (from, to) => {
-        const [item] = queue.splice(from, 1);
-        queue.splice(to, 0, item);
-        renderQueue();
-      },
-      (index) => {
-        const item = queue[index];
-        renderEditDialog(
-          item,
-          (newText) => {
-            if (typeof queue[index].content === "string") {
-              queue[index].content = newText;
-            } else {
-              const textPart = queue[index].content.find((p) => p.type === "text");
-              if (textPart) textPart.value = newText;
-            }
-            renderQueue();
-          },
-          () => {}
-        );
-      },
-      () => {
-        queue.length = 0;
-        renderQueue();
+        drain();
       }
-    );
+      renderEditDialog({ content: parts ? text?.value ?? "" : item.content }, newText => {
+        if (!parts) item.content = newText;
+        else if (text) text.value = newText;
+        else parts.unshift({ type: "text", value: newText });
+        resume();
+      }, resume);
+    }, () => {
+      queue.length = 0;
+      renderQueue();
+    });
   }
 
   function scrollToBottom() {
-    requestAnimationFrame(() => {
-      messagesEl.scrollTop = messagesEl.scrollHeight;
+    if (scrollFrame !== null) return;
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = null;
+      if (active()) messagesEl.scrollTop = messagesEl.scrollHeight;
     });
   }
+
+  return function updateSettings(next) {
+    settings = next;
+    for (const el of messagesEl.querySelectorAll(".message-time")) el.hidden = settings.showTimestamp === false;
+    for (const el of messagesEl.querySelectorAll(".message-perf")) el.hidden = settings.showPerfStats === false;
+  };
 }

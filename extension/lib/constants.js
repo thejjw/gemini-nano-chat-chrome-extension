@@ -7,6 +7,8 @@
 export const SUPPORTED_LANGUAGES = [
   { code: "en", name: "English" },
   { code: "es", name: "Spanish" },
+  { code: "fr", name: "French" },
+  { code: "de", name: "German" },
   { code: "ja", name: "Japanese" },
 ];
 
@@ -26,20 +28,8 @@ export const BOUNDS = {
 
 export const PROMPT_API_URL = "https://developer.chrome.com/docs/ai/prompt-api";
 
-export const LANGUAGE_NOTE = "From Chrome 140, Gemini Nano supports English, Spanish, and Japanese for input and output text.";
-
-export const MODEL_STATES = {
-  UNKNOWN: "unknown",
-  UNAVAILABLE: "unavailable",
-  DOWNLOADABLE: "downloadable",
-  DOWNLOADING: "downloading",
-  AVAILABLE: "available",
-};
-
 export const STORAGE_KEYS = {
   DISCLAIMER_ACCEPTED: "disclaimerAccepted",
-  MODEL_STATE: "modelState",
-  DOWNLOAD_PROGRESS: "downloadProgress",
   SETTINGS: "settings",
   CHATS: "chats",
   ACTIVE_CHAT_ID: "activeChatId",
@@ -51,7 +41,11 @@ export const MESSAGE_ROLES = {
   ASSISTANT: "assistant",
 };
 
-export const ATTACHMENT_TYPES = {
-  IMAGE: "image",
-  AUDIO: "audio",
-};
+// Include English for the default system prompt, even when answers use another language.
+export function modelOptions(language, media = []) {
+  const languages = language === "en" ? ["en"] : ["en", language];
+  return {
+    expectedInputs: [{ type: "text", languages }, ...media.map(type => ({ type }))],
+    expectedOutputs: [{ type: "text", languages: [language] }],
+  };
+}

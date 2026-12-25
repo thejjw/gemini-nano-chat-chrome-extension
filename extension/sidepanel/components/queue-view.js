@@ -1,3 +1,4 @@
+// Show pending prompts in send order.
 export function renderQueueView(container, queue, onRemove, onReorder, onEdit, onClearAll) {
   if (queue.length === 0) {
     container.innerHTML = "";
@@ -7,7 +8,7 @@ export function renderQueueView(container, queue, onRemove, onReorder, onEdit, o
   container.innerHTML = `
     <div class="queue-view">
       <div class="queue-header">
-        <span>⏳ Queued (${queue.length})</span>
+        <span>Queued (${queue.length})</span>
         <button id="queue-clear-all" class="btn btn-secondary btn-sm">Clear All</button>
       </div>
       <div class="queue-items">
@@ -50,13 +51,14 @@ export function renderQueueView(container, queue, onRemove, onReorder, onEdit, o
   });
 }
 
+// Attachment summaries belong to the queue preview, not the editable prompt.
 export function renderEditDialog(item, onSave, onCancel) {
-  const overlay = document.createElement("div");
-  overlay.className = "modal-overlay";
+  const overlay = document.createElement("dialog");
+  overlay.setAttribute("aria-labelledby", "edit-title");
   overlay.innerHTML = `
     <div class="modal queue-edit-modal">
-      <h3>Edit Queued Message</h3>
-      <textarea id="queue-edit-text" rows="4">${escapeHtml(getItemText(item))}</textarea>
+      <h3 id="edit-title">Edit queued message</h3>
+      <textarea id="queue-edit-text" aria-label="Message" autofocus rows="4"></textarea>
       <div class="modal-actions">
         <button id="queue-edit-cancel" class="btn btn-secondary">Cancel</button>
         <button id="queue-edit-save" class="btn btn-primary">Save</button>
@@ -64,6 +66,12 @@ export function renderEditDialog(item, onSave, onCancel) {
     </div>
   `;
 
+  overlay.querySelector("textarea").value = typeof item.content === "string"
+    ? item.content : item.content.find((part) => part.type === "text")?.value || "";
+  overlay.addEventListener("cancel", () => {
+    overlay.remove();
+    onCancel();
+  });
   overlay.querySelector("#queue-edit-cancel").addEventListener("click", () => {
     overlay.remove();
     onCancel();
@@ -71,13 +79,13 @@ export function renderEditDialog(item, onSave, onCancel) {
 
   overlay.querySelector("#queue-edit-save").addEventListener("click", () => {
     const newText = overlay.querySelector("#queue-edit-text").value.trim();
-    if (newText) {
-      onSave(newText);
-    }
+    if (newText) onSave(newText);
+    else onCancel();
     overlay.remove();
   });
 
   document.body.appendChild(overlay);
+  overlay.showModal();
 }
 
 function getItemText(item) {
