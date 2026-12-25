@@ -48,7 +48,7 @@ function addStats(bubble, stats, settings) {
   const span = document.createElement("span");
   span.className = "message-perf";
   span.hidden = settings.showPerfStats === false;
-  span.textContent = `${(stats.durationMs / 1000).toFixed(1)}s · ${stats.toksPerSec} tok/s`;
+  span.textContent = `${(stats.durationMs / 1000).toFixed(1)}s`;
   bubble.querySelector(".message-meta").append(span);
 }
 

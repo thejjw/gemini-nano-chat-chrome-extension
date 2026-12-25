@@ -37,14 +37,16 @@ export function renderDownloadOverlay(container, language, onReady) {
     try {
       const state = await LanguageModel.availability(options);
       if (state === "available") return onReady(select.value);
-      if (state === "downloading") return download(options);
-      if (state !== "downloadable") {
+      if (state !== "downloadable" && state !== "downloading") {
         retry("Chrome cannot run this configuration. Try another language or check your device, free space and browser policies.");
         return;
       }
-      status.textContent = "Chrome needs to download the model. Use an unmetered connection and keep this panel open.";
+      const resuming = state === "downloading";
+      status.textContent = resuming
+        ? "Chrome is downloading the model. Continue to see progress."
+        : "Chrome needs to download the model. Use an unmetered connection and keep this panel open.";
       select.disabled = start.hidden = false;
-      start.textContent = "Download model";
+      start.textContent = resuming ? "Continue setup" : "Download model";
       // The create call must run directly in the click handler, before storage I/O.
       start.onclick = () => download(options);
     } catch (error) {

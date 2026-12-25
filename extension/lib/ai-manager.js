@@ -63,9 +63,9 @@ export class AIManager {
 
       try {
         signal.throwIfAborted();
-        session.addEventListener("contextoverflow", () => {
-          this.historyLimited = true;
-        }, { signal });
+        const markOverflow = () => { this.historyLimited = true; };
+        session.addEventListener("contextoverflow", markOverflow, { signal });
+        session.addEventListener("quotaoverflow", markOverflow, { signal });
         // Appended turns can be evicted independently. Seeding the entire
         // transcript at creation can instead make a long chat impossible to open.
         for (let i = 0; i < chat.messages.length; i++) {

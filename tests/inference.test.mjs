@@ -75,6 +75,13 @@ test("an oversized saved turn does not pin the transcript, discard the system pr
   assert.equal(manager.supportsAttachment("audio"), true);
 });
 
+test("Chrome 138 quota overflow marks restored history as incomplete", async t => {
+  const { manager, session } = setup(t);
+  session.append = async () => session.dispatchEvent(new Event("quotaoverflow"));
+  await manager.createSessionForChat({ ...chat, messages: [user("previous")] });
+  assert.equal(manager.historyLimited, true);
+});
+
 test("a stale session finishing creation cannot take over the selected chat", async t => {
   const started = Promise.withResolvers();
   const delayed = Promise.withResolvers();

@@ -74,8 +74,7 @@ export function renderChatView(container, chat, aiManager, onChatUpdated, settin
   function receive(item) {
     if (!active()) return;
     if (item.error) {
-      clearPage();
-      return report(item.error);
+      return report(pageContext.hidden ? item.error : `${item.error} Your previous excerpt is still attached.`);
     }
     if (item.type === "selection") {
       // The menu sends only the selection, never a draft or pending attachments.
@@ -120,6 +119,7 @@ export function renderChatView(container, chat, aiManager, onChatUpdated, settin
   scrollToBottom();
   updateContextUsage();
   session.addEventListener("contextoverflow", updateContextUsage, { signal });
+  session.addEventListener("quotaoverflow", updateContextUsage, { signal });
 
   function active() {
     return messagesEl.isConnected && !signal.aborted;
@@ -130,7 +130,9 @@ export function renderChatView(container, chat, aiManager, onChatUpdated, settin
   }
 
   function updateContextUsage() {
-    const { contextUsage, contextWindow } = session;
+    // Chrome 138 used inputUsage and inputQuota before the context API rename.
+    const contextUsage = session.contextUsage ?? session.inputUsage;
+    const contextWindow = session.contextWindow ?? session.inputQuota;
     const usage = Number.isFinite(contextUsage) && Number.isFinite(contextWindow)
       ? `Context: ${contextUsage}/${contextWindow} tokens` : "";
     contextUsageEl.textContent = aiManager.historyLimited
@@ -268,7 +270,6 @@ export function renderChatView(container, chat, aiManager, onChatUpdated, settin
     bubble.setAttribute("aria-busy", "true");
     scrollToBottom();
     const start = performance.now();
-    const usage = session.contextUsage;
     let complete = false;
     try {
       await aiManager.sendStreamingMessage(content, chunk => {
@@ -280,10 +281,7 @@ export function renderChatView(container, chat, aiManager, onChatUpdated, settin
       });
       if (!active() || cancelled) return;
       const durationMs = performance.now() - start;
-      const tokensUsed = session.contextUsage - usage;
-      if (durationMs > 0 && tokensUsed > 0) {
-        answer.perfStats = { durationMs, tokensUsed, toksPerSec: (tokensUsed * 1000 / durationMs).toFixed(1) };
-      }
+      answer.perfStats = { durationMs };
       if (answer.content) {
         complete = true;
         return answer;

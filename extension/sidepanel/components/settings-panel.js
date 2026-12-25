@@ -45,7 +45,7 @@ export async function renderSettingsPanel(container, onClose) {
       </div>
       <div class="settings-group settings-checkbox-group">
         <label class="settings-checkbox-label">
-          <input type="checkbox" id="setting-show-perf" /> Show response speed and duration
+          <input type="checkbox" id="setting-show-perf" /> Show response duration
         </label>
       </div>
       <div class="settings-error" role="alert"></div>
