@@ -99,12 +99,15 @@ dialog::backdrop { background: rgb(12 22 38 / 44%); }
 .chat-input-row { align-items: flex-end; }
 #chat-input { resize: none; flex: 1; padding: 8px 5px; border: none; background: transparent; max-height: min(120px, 25dvh); }
 #send-btn, #stop-btn { min-width: 38px; min-height: 38px; }
-#page-context { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 8px; }
-#page-context details { flex: 1; min-width: 0; }
-#page-context summary { color: var(--accent); cursor: pointer; font-size: 13px; overflow-wrap: anywhere; }
-#page-context details:not([open]) summary { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-#page-context textarea { margin-top: 6px; max-height: 20dvh; }
-#remove-page { padding: 3px 6px; font-size: 12px; }
+#references { max-height: 28dvh; overflow: auto; }
+.reference { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 8px; }
+.reference details { flex: 1; min-width: 0; }
+.reference summary, .saved-reference summary { color: var(--accent); cursor: pointer; font-size: 13px; overflow-wrap: anywhere; }
+.reference details:not([open]) summary { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.reference textarea { margin-top: 6px; max-height: 20dvh; }
+.reference button { padding: 3px 6px; font-size: 12px; }
+.saved-reference { margin-top: 6px; }
+.saved-reference blockquote { margin: 6px 0; padding-left: 10px; border-left: 2px solid var(--accent); white-space: pre-wrap; }
 .attachment-input, .attachment-preview { flex-wrap: wrap; gap: 5px; }
 .attachment-input button { font-size: 12px; padding: 4px 8px; }
 .attachment-preview:not(:empty) { padding: 6px 0; max-height: 14dvh; overflow: auto; }

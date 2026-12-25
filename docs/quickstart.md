@@ -7,6 +7,6 @@ This Manifest V3 extension runs Gemini Nano in Chrome's side panel. No build, AP
 3. Click the toolbar action, review the terms and complete model setup. Check `chrome://on-device-internals` if Chrome cannot start the model.
 4. Send a prompt, queue another, then reopen the panel to check the saved transcript. Test attachments only when Chrome enables those inputs.
 
-5. On a normal web page, right-click selected text to send it directly. Right-click the page background to attach an editable text snapshot instead. Check that **Remove** leaves the draft intact.
+5. Right-click selected text and choose **Attach selection to Gemini Nano Chat**. Check that the draft is unchanged and no reply starts until you send a question. Right-click the page background to attach a page snapshot instead. Check that **Remove** leaves the draft intact.
 
 After editing, reload the extension in `chrome://extensions` and reopen the panel. Run `node --test tests/inference.test.mjs tests/storage.test.mjs tests/sharing.test.mjs` from the repository root with Node 24 or newer. These tests exercise session, storage and menu delivery edge cases without downloading a model; they do not replace a real-device check.

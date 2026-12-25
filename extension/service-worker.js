@@ -12,7 +12,7 @@ chrome.runtime.onInstalled.addListener(() => {
   chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false });
   chrome.contextMenus.create({
     id: "send-selection",
-    title: "Send selection to Gemini Nano Chat",
+    title: "Attach selection to Gemini Nano Chat",
     contexts: ["selection"],
   });
   chrome.contextMenus.create({

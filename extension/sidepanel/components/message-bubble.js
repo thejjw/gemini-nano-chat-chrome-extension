@@ -73,8 +73,17 @@ export function renderMessageBubble(container, message, isStreaming = false, set
   const body = bubble.querySelector(".message-text");
   if (user) body.textContent = text;
   else if (!isStreaming) formatResponse(body, text);
-  for (const { type, value } of parts) {
-    if (type === "image" && value.startsWith("data:image/")) {
+  for (const { type, value, label } of parts) {
+    if (type === "reference") {
+      const reference = document.createElement("details");
+      reference.className = "saved-reference";
+      const summary = document.createElement("summary");
+      summary.textContent = label;
+      const excerpt = document.createElement("blockquote");
+      excerpt.textContent = value;
+      reference.append(summary, excerpt);
+      bubble.append(reference);
+    } else if (type === "image" && value.startsWith("data:image/")) {
       const image = new Image();
       image.loading = "lazy";
       image.alt = "Attached image";

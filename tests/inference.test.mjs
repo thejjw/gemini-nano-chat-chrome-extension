@@ -75,6 +75,25 @@ test("an oversized saved turn does not pin the transcript, discard the system pr
   assert.equal(manager.supportsAttachment("audio"), true);
 });
 
+test("the user question stays separate from quoted text during generation and history restore", async t => {
+  const { manager, session } = setup(t);
+  const question = { type: "text", value: "What is the author claiming?" };
+  const reference = { type: "reference", label: "Selected text", value: "First line\nSecond line" };
+  const content = [question, reference];
+  let sent;
+  session.promptStreaming = async function* (input) {
+    sent = input;
+    yield "An answer";
+  };
+  await manager.createSessionForChat(chat);
+  await manager.sendStreamingMessage(content, () => {});
+  assert.deepEqual(sent[0].content[0], question);
+  assert.equal(sent[0].content[1].type, "text");
+  assert.match(sent[0].content[1].value, /Reference material.*Selected text.*\nFirst line\nSecond line/);
+  await manager.createSessionForChat({ ...chat, messages: [user(content), assistant("An answer")] });
+  assert.deepEqual(session.history[0][0], sent[0]);
+});
+
 test("Chrome 138 quota overflow marks restored history as incomplete", async t => {
   const { manager, session } = setup(t);
   session.append = async () => session.dispatchEvent(new Event("quotaoverflow"));

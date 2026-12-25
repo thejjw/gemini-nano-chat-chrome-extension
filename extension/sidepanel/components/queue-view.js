@@ -92,6 +92,8 @@ function getItemText(item) {
   if (typeof item.content === "string") return item.content;
   const textPart = item.content.find((p) => p.type === "text");
   let text = textPart?.value || "";
+  const references = item.content.filter((p) => p.type === "reference");
+  if (references.length) text = `[${references.length} reference${references.length > 1 ? "s" : ""}] ${text}`;
   const imageCount = item.content.filter((p) => p.type === "image").length;
   const audioCount = item.content.filter((p) => p.type === "audio").length;
   if (imageCount) text += ` [${imageCount} image${imageCount > 1 ? "s" : ""}]`;
